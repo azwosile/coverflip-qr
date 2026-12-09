@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-pack:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run core unit tests
+        run: npm run test:core
+
+      - name: Pack release artifacts
+        run: npm run pack:release
+
+      - name: Verify checksums and archive layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "JSON.parse(require('fs').readFileSync('package.json', 'utf8')).version")"
+          PREFIX="coverflip-qr-v${VERSION}"
+
+          (
+            cd dist
+            sha256sum -c "${PREFIX}.tar.gz.sha256"
+            sha256sum -c "${PREFIX}.zip.sha256"
+          )
+
+          TAR_LIST="$(tar -tzf "dist/${PREFIX}.tar.gz")"
+          grep -Fqx "${PREFIX}/.nojekyll" <<< "${TAR_LIST}"
+          grep -Fqx "${PREFIX}/index.html" <<< "${TAR_LIST}"
+          grep -Fqx "${PREFIX}/a/index.html" <<< "${TAR_LIST}"
+          grep -Fqx "${PREFIX}/b/index.html" <<< "${TAR_LIST}"
+          if grep -Eq "^${PREFIX}/(tests|docs|scripts|\.git)/" <<< "${TAR_LIST}"; then
+            echo "::error::tar.gz contains excluded development files."
+            exit 1
+          fi
+
+          unzip -t "dist/${PREFIX}.zip"
+          python3 - "dist/${PREFIX}.zip" "${PREFIX}" <<'PY'
+          import sys
+          import zipfile
+
+          zip_path, prefix = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(zip_path, "r") as zf:
+              bad = zf.testzip()
+              assert bad is None, f"Corrupt ZIP entry: {bad}"
+              names = zf.namelist()
+              assert all("\\" not in n for n in names), "ZIP contains Windows backslash paths"
+              for required in (
+                  f"{prefix}/.nojekyll",
+                  f"{prefix}/index.html",
+                  f"{prefix}/a/index.html",
+                  f"{prefix}/b/index.html",
+                  f"{prefix}/LICENSE",
+                  f"{prefix}/README.md",
+                  f"{prefix}/CHANGELOG.md",
+              ):
+                  assert required in names, f"Missing required ZIP entry: {required}"
+              forbidden = (f"{prefix}/tests/", f"{prefix}/docs/", f"{prefix}/scripts/", f"{prefix}/.git/")
+              for n in names:
+                  assert not n.startswith(forbidden), f"Forbidden ZIP entry: {n}"
+          print(f"Verified {zip_path}: {len(names)} POSIX entries OK")
+          PY

@@ -1,0 +1,23 @@
+# Build & release artifacts
+dist/
+_site/
+
+# Node.js
+node_modules/
+
+# Python caches & coverage
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Logs, environment secrets & temporary files
+*.log
+.env
+.env.*
+*.tmp

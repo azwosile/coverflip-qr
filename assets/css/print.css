@@ -1,0 +1,78 @@
+/* ==========================================================================
+   CoverFlip-QR · Exact Millimeter A4 Fold-Tab Card Print Stylesheet
+   Forces 1:1 210mm x 297mm output, pure #FFFFFF/#000000 high-contrast ink.
+   ========================================================================== */
+
+@page {
+  size: A4 portrait;
+  margin: 0;
+}
+
+@media print {
+  *,
+  *::before,
+  *::after {
+    box-shadow: none !important;
+    text-shadow: none !important;
+    filter: none !important;
+    backdrop-filter: none !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html,
+  body {
+    width: 210mm !important;
+    height: 297mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #000000 !important;
+    overflow: hidden !important;
+  }
+
+  /* Hide all interactive web chrome */
+  .skip-link,
+  #file-protocol-banner,
+  #site-header,
+  #main-content,
+  #site-footer,
+  #toast-region {
+    display: none !important;
+  }
+
+  /* Exclusive full-page A4 print mount */
+  #print-sheet-mount {
+    display: block !important;
+    position: fixed !important;
+    inset: 0 !important;
+    width: 210mm !important;
+    height: 297mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    overflow: hidden !important;
+    page-break-before: avoid;
+    page-break-after: avoid;
+    break-inside: avoid;
+  }
+
+  #print-sheet-mount > svg {
+    display: block !important;
+    width: 210mm !important;
+    height: 297mm !important;
+    max-width: none !important;
+    max-height: none !important;
+    shape-rendering: crispEdges;
+  }
+
+  #print-sheet-mount:empty::after {
+    content: "请点击页面中「打印 A4 折耳卡」按钮以生成毫米级 A4 矢量折耳图样。";
+    display: block;
+    padding: 25mm 20mm;
+    font-family: 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+    font-size: 14pt;
+    color: #000000;
+  }
+}

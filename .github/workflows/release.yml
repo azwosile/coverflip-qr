@@ -1,0 +1,70 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify tag matches package.json version
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          PKG_VERSION="$(node -p "JSON.parse(require('fs').readFileSync('package.json', 'utf8')).version")"
+          echo "Tag version:     ${TAG_VERSION}"
+          echo "Package version: ${PKG_VERSION}"
+          if [ "${TAG_VERSION}" != "${PKG_VERSION}" ]; then
+            echo "::error::Tag version (${TAG_VERSION}) does not match package.json version (${PKG_VERSION})."
+            exit 1
+          fi
+          echo "PKG_VERSION=${PKG_VERSION}" >> "${GITHUB_ENV}"
+
+      - name: Run core unit tests
+        run: npm run test:core
+
+      - name: Pack release artifacts
+        run: npm run pack:release
+
+      - name: Verify checksums and ZIP integrity
+        shell: bash
+        run: |
+          set -euo pipefail
+          PREFIX="coverflip-qr-v${PKG_VERSION}"
+          (
+            cd dist
+            sha256sum -c "${PREFIX}.tar.gz.sha256"
+            sha256sum -c "${PREFIX}.zip.sha256"
+          )
+          unzip -t "dist/${PREFIX}.zip"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          fail_on_unmatched_files: true
+          files: |
+            dist/coverflip-qr-v*.tar.gz
+            dist/coverflip-qr-v*.tar.gz.sha256
+            dist/coverflip-qr-v*.zip
+            dist/coverflip-qr-v*.zip.sha256

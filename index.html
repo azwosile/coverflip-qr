@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="CoverFlip-QR：同一张标准黑白二维码，遮住左缘四格即可借 Reed-Solomon 纠错球翻转跳转另一内容。纯前端实时求解与 A4 折耳卡打印实验室。">
+  <title>CoverFlip-QR · 双态光学编码实验室</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('coverflip-theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.setAttribute('data-theme', saved);
+        } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="./assets/css/style.css">
+  <link rel="stylesheet" href="./assets/css/print.css" media="print">
+</head>
+<body>
+  <a class="skip-link" href="#stage">跳至首屏互动标本台</a>
+
+  <!-- file:// 本地起服提示横幅（默认隐藏，由经典内联脚本在 location.protocol === 'file:' 时立即解除隐藏，规避 ES Module CORS 死锁） -->
+  <div id="file-protocol-banner" class="protocol-banner" role="alert" hidden>
+    <div class="container protocol-banner-inner">
+      <div class="protocol-banner-copy">
+        <strong>检测到通过本地文件协议打开</strong>
+        <span>本实验室使用原生 ES 模块，且手机局域网扫码需要 HTTP 服务。请在项目目录运行以下命令后访问：</span>
+      </div>
+      <div class="protocol-banner-cmd-group">
+        <code id="file-banner-cmd" class="cmd-inline">python -m http.server 8080 --bind 0.0.0.0</code>
+        <button type="button" id="btn-copy-server-cmd" class="btn-subtle btn-compact">复制命令</button>
+        <button type="button" id="btn-dismiss-file-banner" class="btn-icon-close" aria-label="关闭提示">&times;</button>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var banner = document.getElementById('file-protocol-banner');
+      if (!banner) return;
+      if (window.location && window.location.protocol === 'file:') {
+        banner.hidden = false;
+      }
+      if (banner.dataset.bound === 'true') return;
+      banner.dataset.bound = 'true';
+
+      var cmdEl = document.getElementById('file-banner-cmd');
+      var copyBtn = document.getElementById('btn-copy-server-cmd');
+      var dismissBtn = document.getElementById('btn-dismiss-file-banner');
+      var copyResetTimer = 0;
+
+      function pushBannerToast(message, tone) {
+        var region = document.getElementById('toast-region');
+        if (!region) return;
+        while (region.children.length >= 4) {
+          region.removeChild(region.firstElementChild);
+        }
+        var item = document.createElement('div');
+        item.className = 'toast-item';
+        item.dataset.tone = tone || 'info';
+        item.textContent = message;
+        region.appendChild(item);
+        var timer = window.setTimeout(function () {
+          if (item.parentNode === region) region.removeChild(item);
+        }, 2800);
+        item.addEventListener('click', function () {
+          window.clearTimeout(timer);
+          if (item.parentNode === region) region.removeChild(item);
+        });
+      }
+
+      function legacyCopy(text) {
+        try {
+          var ta = document.createElement('textarea');
+          ta.value = text;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.left = '-9999px';
+          ta.style.top = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          var ok = document.execCommand('copy');
+          document.body.removeChild(ta);
+          return Boolean(ok);
+        } catch (e) {
+          return false;
+        }
+      }
+
+      function notifyCopied(ok) {
+        if (copyBtn) {
+          if (copyResetTimer) window.clearTimeout(copyResetTimer);
+          copyBtn.textContent = ok ? '已复制' : '请手动复制';
+          copyResetTimer = window.setTimeout(function () {
+            copyBtn.textContent = '复制命令';
+            copyResetTimer = 0;
+          }, 2000);
+        }
+        if (ok) {
+          pushBannerToast('已复制本地起服命令', 'ok');
+        } else {
+          pushBannerToast('自动复制受限，请手动选中命令文本复制。', 'warn');
+        }
+      }
+
+      if (copyBtn) {
+        copyBtn.addEventListener('click', function () {
+          var text = (cmdEl && cmdEl.textContent) || 'python -m http.server 8080 --bind 0.0.0.0';
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            navigator.clipboard.writeText(text).then(
+              function () {
+                notifyCopied(true);
+              },
+              function () {
+                notifyCopied(legacyCopy(text));
+              }
+            );
+          } else {
+            notifyCopied(legacyCopy(text));
+          }
+        });
+      }
+
+      if (dismissBtn) {
+        dismissBtn.addEventListener('click', function () {
+          banner.hidden = true;
+        });
+      }
+    })();
+  </script>
+
+  <!-- 顶部精炼导航栏（Masthead） -->
+  <header id="site-header" class="site-header">
+    <div class="container header-inner">
+      <a href="#stage" class="brand-wordmark" aria-label="CoverFlip-QR 回到顶部">
+        <svg class="brand-mark" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="2" y="2" width="8" height="8" rx="1.2" fill="none" stroke="currentColor" stroke-width="2"/>
+          <rect x="4.5" y="4.5" width="3" height="3" fill="currentColor"/>
+          <rect x="14" y="2" width="8" height="8" rx="1.2" fill="none" stroke="currentColor" stroke-width="2"/>
+          <rect x="16.5" y="4.5" width="3" height="3" fill="currentColor"/>
+          <rect x="2" y="14" width="8" height="8" rx="1.2" fill="none" stroke="currentColor" stroke-width="2"/>
+          <rect x="4.5" y="16.5" width="3" height="3" fill="currentColor"/>
+          <rect x="14" y="14" width="3.5" height="3.5" fill="var(--signal-a)"/>
+          <rect x="18.5" y="18.5" width="3.5" height="3.5" fill="var(--signal-b)"/>
+          <rect x="18.5" y="14" width="3.5" height="3.5" fill="currentColor" opacity="0.35"/>
+        </svg>
+        <span class="brand-name">CoverFlip-QR</span>
+      </a>
+
+      <nav id="nav-links" class="header-nav" aria-label="页面导航">
+        <a href="#stage" class="nav-link" data-nav-target="stage">现场演示</a>
+        <a href="#lab" class="nav-link" data-nav-target="lab">编码解剖</a>
+        <a href="#workshop" class="nav-link" data-nav-target="workshop">自制工坊</a>
+        <a href="#print-studio" class="nav-link" data-nav-target="print-studio">A4 折耳卡</a>
+      </nav>
+
+      <div class="header-utilities">
+        <div id="header-status-pill" class="status-pill" data-state="A" aria-live="polite" title="当前虚拟扫码状态与最近一次线性求解耗时">
+          <span class="status-swatch" aria-hidden="true"></span>
+          <span id="header-state-label" class="status-pill-text">通道 A · 原态</span>
+          <span class="status-pill-sep" aria-hidden="true"></span>
+          <span id="header-solve-ms" class="status-pill-metric tabular">-- ms</span>
+        </div>
+
+        <button type="button" id="btn-theme-toggle" class="btn-theme" aria-label="切换暗房与印坊主题" aria-pressed="false" title="切换昼夜视觉主题（不影响扫码区纯白底）">
+          <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+          </svg>
+          <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+          <span class="theme-label theme-label-to-dark">暗房</span>
+          <span class="theme-label theme-label-to-light">印坊</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <!-- ================================================================
+         Section 1 · 首屏互动标本台（Hero Stage — 打开 3 秒即玩即扫）
+         ================================================================ -->
+    <section id="stage" class="section-stage" aria-labelledby="hero-title">
+      <div class="container">
+        <div class="hero-header">
+          <h1 id="hero-title" class="hero-title">同一张标准黑白二维码，<span class="nowrap">遮住左缘四格</span>跳进另一网址</h1>
+          <p class="hero-subtitle">无需定制扫码器。用纯白挡片抹去左侧校验列，驱动手机自带的 Reed-Solomon 纠错器跃迁至另一汉明球。</p>
+        </div>
+
+        <div class="stage-workbench">
+          <!-- 左：中央光学扫屏台（纯白无侵入光学区 + 外置精密标尺） -->
+          <div id="stage-optical-platen" class="optical-platen" data-state="A" data-cover-cols="0" data-xray="false">
+            <div class="platen-toolbar">
+              <div class="platen-spec-readout">
+                <span id="stage-rotation-badge" class="spec-text tabular">左侧遮挡 · v4-L 33×33</span>
+              </div>
+              <div class="platen-switches">
+                <label class="switch-control" for="toggle-xray">
+                  <input type="checkbox" id="toggle-xray" class="switch-input">
+                  <span class="switch-track" aria-hidden="true"></span>
+                  <span class="switch-label">码字透视 X-Ray</span>
+                </label>
+                <label class="switch-control" for="toggle-cover-guide">
+                  <input type="checkbox" id="toggle-cover-guide" class="switch-input">
+                  <span class="switch-track" aria-hidden="true"></span>
+                  <span class="switch-label">遮挡导引线</span>
+                </label>
+              </div>
+            </div>
+
+            <div id="xray-warning-bar" class="xray-warning-bar" role="status" hidden>
+              透视着色仅供观察码字归属，手机真机扫码前请先关闭 X-Ray 以恢复纯黑白对比度。
+            </div>
+
+            <!-- 光学定位外框：对准角标与金属凹槽严格位于纯白区外部 -->
+            <div class="platen-aperture-frame">
+              <span class="reg-mark reg-tl" aria-hidden="true"></span>
+              <span class="reg-mark reg-tr" aria-hidden="true"></span>
+              <span class="reg-mark reg-bl" aria-hidden="true"></span>
+              <span class="reg-mark reg-br" aria-hidden="true"></span>
+
+              <!-- 光学铁律纯白保护区：严格 #FFFFFF，零滤镜，零内阴影，零纹理 -->
+              <div id="stage-qr-frame" class="qr-white-plate">
+                <canvas id="stage-qr-canvas" class="qr-canvas" width="592" height="592" aria-label="CoverFlip-QR 双态标准黑白二维码画布"></canvas>
+              </div>
+            </div>
+
+            <!-- 位于纯白区外的物理纸条行程标尺（不侵入 QR 静区） -->
+            <div id="stage-rail-indicator" class="platen-rail" aria-hidden="true">
+              <div class="rail-track">
+                <div class="rail-zone rail-zone-a" title="0 列：原态 A"></div>
+                <div class="rail-zone rail-zone-dead" title="1 到 3 列：过渡死区"></div>
+                <div class="rail-zone rail-zone-b" title="4 列：标准 B 态"></div>
+                <div class="rail-zone rail-zone-over" title="5 到 6 列：过遮免疫 B 态"></div>
+                <div class="rail-zone rail-zone-timing" title="7 列：定时线冲突"></div>
+                <div id="stage-rail-cursor" class="rail-paper-tab"></div>
+              </div>
+              <div class="rail-legend tabular">
+                <span>0 A 态</span>
+                <span>1..3 死区</span>
+                <span>4 B 态</span>
+                <span>5..6 加固</span>
+                <span>7 冲突</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 右：触感翻面控制台与实时 RS 译码舱 -->
+          <div class="stage-console">
+            <!-- 核心翻面主控（零中间帧瞬间纯白切换，规避微信抢扫锁死） -->
+            <div class="console-block flip-action-block">
+              <button type="button" id="btn-flip-toggle" class="btn-flip-primary" data-flipped="false">
+                <span class="flip-btn-indicator" aria-hidden="true"></span>
+                <span id="flip-btn-text" class="flip-btn-label">一键盖白翻面（A ⇄ B）</span>
+                <kbd class="kbd-cap">Space</kbd>
+              </button>
+
+              <div class="slider-assembly">
+                <div class="slider-header">
+                  <label for="cover-slider" class="control-label">虚拟白条推入深度</label>
+                  <span id="cover-cols-readout" class="slider-readout tabular">0 列（未遮挡）</span>
+                </div>
+
+                <div class="slider-track-wrap">
+                  <input type="range" id="cover-slider" class="cover-range" min="0" max="7" step="1" value="0" aria-describedby="cover-detents">
+                </div>
+
+                <div id="cover-detents" class="detent-ruler" role="group" aria-label="快捷分档吸附位置">
+                  <button type="button" class="detent-tick" data-cover-detent="0" aria-pressed="true">
+                    <span class="detent-num tabular">0</span>
+                    <span class="detent-name">A 态</span>
+                  </button>
+                  <button type="button" class="detent-tick" data-cover-detent="2" aria-pressed="false">
+                    <span class="detent-num tabular">1..3</span>
+                    <span class="detent-name">死区</span>
+                  </button>
+                  <button type="button" class="detent-tick" data-cover-detent="4" aria-pressed="false">
+                    <span class="detent-num tabular">4</span>
+                    <span class="detent-name">B 态</span>
+                  </button>
+                  <button type="button" class="detent-tick" data-cover-detent="5" aria-pressed="false">
+                    <span class="detent-num tabular">5</span>
+                    <span class="detent-name">+1 免疫</span>
+                  </button>
+                  <button type="button" class="detent-tick" data-cover-detent="6" aria-pressed="false">
+                    <span class="detent-num tabular">6</span>
+                    <span class="detent-name">+2 免疫</span>
+                  </button>
+                  <button type="button" class="detent-tick" data-cover-detent="7" aria-pressed="false">
+                    <span class="detent-num tabular">7</span>
+                    <span class="detent-name">定时线</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 实时本地 RS 译码状态卡 -->
+            <div id="stage-decode-card" class="console-block decode-telemetry" data-state="A" aria-live="polite">
+              <div class="decode-head">
+                <span id="decode-state-title" class="decode-state-title">通道 A · 未遮挡原态</span>
+                <span id="decode-margin-pill" class="decode-margin-text tabular">等待内核计算</span>
+              </div>
+
+              <div class="decode-payload-box">
+                <div class="decode-payload-label">本地独立 RS 硬判决实时译码输出</div>
+                <div id="decode-output-text" class="decode-output mono">正在初始化本地 Reed-Solomon 求解器...</div>
+              </div>
+
+              <div class="decode-meta-grid tabular">
+                <div class="decode-meta-item">
+                  <span class="meta-key">#anchor 方程密钥</span>
+                  <span id="decode-anchor-value" class="meta-val mono">--</span>
+                </div>
+                <div class="decode-meta-item">
+                  <span class="meta-key">距 C₁ / C₂</span>
+                  <span class="meta-val"><span id="decode-dist-a">--</span> / <span id="decode-dist-b">--</span> B</span>
+                </div>
+                <div class="decode-meta-item decode-meta-wide">
+                  <span class="meta-key">译码器反馈</span>
+                  <span id="decode-rs-status" class="meta-val">就绪</span>
+                </div>
+              </div>
+
+              <p class="scan-rhythm-note">真机扫屏贴士：先点按键定住状态，再举手机对准屏幕扫码，避免微信或支付宝在半程瞬时抢扫锁死。</p>
+            </div>
+
+            <!-- 场景预设快捷切换器 + 规格档 -->
+            <div class="console-block preset-block">
+              <div class="control-row-head">
+                <span class="control-label">演示场景预设</span>
+              </div>
+              <div id="preset-selector" class="segmented-grid" role="group" aria-label="演示场景预设">
+                <button type="button" class="seg-option" aria-pressed="true" data-preset="online">在线双落地页</button>
+                <button type="button" class="seg-option" aria-pressed="false" data-preset="lan">局域网 Wi-Fi</button>
+                <button type="button" class="seg-option" aria-pressed="false" data-preset="text">离线纯文本</button>
+                <button type="button" class="seg-option" aria-pressed="false" data-preset="custom">前往自定义</button>
+              </div>
+
+              <!-- localhost 自动规避说明（默认隐藏） -->
+              <div id="localhost-fallback-notice" class="inline-notice notice-info" hidden>
+                当前页面运行在 localhost，手机无法直接访问本机回环地址。已自动切换为在线双落地页示例；如需局域网实测，请选上方「局域网 Wi-Fi」并填入本机 IP。
+              </div>
+
+              <!-- 局域网 Wi-Fi 本机 IP 输入与起服命令（默认隐藏） -->
+              <div id="preset-lan-panel" class="sub-drawer" hidden>
+                <div class="lan-input-row">
+                  <label class="field-compact" for="lan-ip-input">
+                    <span class="field-caption">本机局域网 IP</span>
+                    <input type="text" id="lan-ip-input" class="text-input mono" value="192.168.1.100" placeholder="例如 192.168.1.100" autocomplete="off" spellcheck="false">
+                  </label>
+                  <label class="field-compact field-port" for="lan-port-input">
+                    <span class="field-caption">端口</span>
+                    <input type="number" id="lan-port-input" class="text-input mono" value="8080" min="1" max="65535">
+                  </label>
+                  <button type="button" id="btn-apply-lan" class="btn-secondary btn-compact">应用地址</button>
+                </div>
+                <div class="lan-cmd-row">
+                  <code id="lan-server-cmd" class="cmd-inline">python -m http.server 8080 --bind 0.0.0.0</code>
+                  <button type="button" id="btn-copy-lan-cmd" class="btn-subtle btn-compact">复制命令</button>
+                </div>
+              </div>
+
+              <!-- 纯文本跨端扫码器差异提示（默认隐藏） -->
+              <div id="preset-text-notice" class="inline-notice notice-warn" hidden>
+                <strong>扫码器实测差异提醒：</strong>微信扫一扫对离线纯文本零网络延迟直接弹窗展示；但 iOS 原生相机通常只对 http(s) 网址弹出可点击横幅，纯文本可能不弹提示。使用 iPhone 原生相机演示请切换至「在线双落地页」或「局域网 Wi-Fi」。
+              </div>
+
+              <!-- 规格档位切换 -->
+              <div class="profile-row">
+                <div class="profile-main-group">
+                  <span class="control-label">规格档位</span>
+                  <div id="stage-profile-selector" class="segmented-inline" role="group" aria-label="快捷规格档位">
+                    <button type="button" class="seg-option" aria-pressed="false" data-stage-profile="v3-m-4col">v3-M 29×29</button>
+                    <button type="button" class="seg-option" aria-pressed="true" data-stage-profile="v4-l-4col">v4-L 33×33</button>
+                  </div>
+                </div>
+
+                <details id="stage-advanced-profile" class="advanced-disclosure">
+                  <summary class="disclosure-trigger">高级超长链档</summary>
+                  <div class="disclosure-body">
+                    <button type="button" class="seg-option seg-option-standalone" aria-pressed="false" data-stage-profile="v5-l-4col">v5-L 37×37（前缀上限 95 B）</button>
+                    <p class="disclosure-note">仅推荐大于 67 字节的超长网址使用。单格面积更小，弱光环境抗噪能力弱于 v3-M 与 v4-L。</p>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         Section 2 · RS 汉明球与码字解剖实验室（Coding-Theory Lab）
+         ================================================================ -->
+    <section id="lab" class="section-band section-lab" aria-labelledby="lab-title">
+      <div class="container">
+        <div class="section-header">
+          <h2 id="lab-title" class="section-title">Reed-Solomon 双汉明球与码字解剖</h2>
+          <p class="section-lead">观察当前二维码向量 W 如何借由白条覆盖跨越纠错半径 t，并点击右侧码字分区联动透视首屏矩阵。</p>
+        </div>
+
+        <div class="lab-grid">
+          <!-- 左：双汉明球几何可视化画布 -->
+          <div class="lab-sphere-panel">
+            <div class="sphere-canvas-wrap">
+              <canvas id="hamming-sphere-canvas" class="sphere-canvas" width="640" height="360" aria-label="双汉明球纠错几何动态示意图"></canvas>
+            </div>
+            <div class="sphere-readout-bar tabular">
+              <div class="sphere-stat">
+                <span class="meta-key">球心距 d_min</span>
+                <span id="sphere-dmin" class="meta-val">--</span>
+              </div>
+              <div class="sphere-stat">
+                <span class="meta-key">纠错半径 t</span>
+                <span id="sphere-radius" class="meta-val">--</span>
+              </div>
+              <div class="sphere-stat">
+                <span class="meta-key">当前 d(W, C₁)</span>
+                <span id="sphere-dist-c1" class="meta-val val-a">--</span>
+              </div>
+              <div class="sphere-stat">
+                <span class="meta-key">当前 d(W, C₂)</span>
+                <span id="sphere-dist-c2" class="meta-val val-b">--</span>
+              </div>
+            </div>
+            <p id="sphere-state-summary" class="sphere-summary">当前点 W 位于 C₁ 纠错球内，标准扫码器自动纠错还原为通道 A。</p>
+          </div>
+
+          <!-- 右：码字归属精确统计与点击联动 -->
+          <div id="codeword-breakdown" class="lab-breakdown-panel">
+            <div class="breakdown-head">
+              <h3 class="subsection-title">码字归属分区</h3>
+              <button type="button" id="btn-clear-cw-highlight" class="btn-text-action" hidden>清除高亮</button>
+            </div>
+            <p class="breakdown-hint">点击任意分区，自动在首屏矩阵中开启 X-Ray 并高亮对应像素格。</p>
+
+            <div class="cw-list" role="group" aria-label="码字归属交互高亮列表">
+              <button type="button" class="cw-row" data-cw-role="shared" aria-pressed="false">
+                <div class="cw-row-top">
+                  <span class="cw-swatch swatch-shared" aria-hidden="true"></span>
+                  <span class="cw-name">共享区（C₁ 与 C₂ 相同字节）</span>
+                  <span id="cw-count-shared" class="cw-count tabular">-- B</span>
+                </div>
+                <div class="cw-bar-track"><span id="cw-bar-shared" class="cw-bar bar-shared"></span></div>
+                <span id="cw-meta-shared" class="cw-meta">包含主体 URL 字节与共同校验位，双态始终零误差。</span>
+              </button>
+
+              <button type="button" class="cw-row" data-cw-role="groupA" aria-pressed="false">
+                <div class="cw-row-top">
+                  <span class="cw-swatch swatch-a" aria-hidden="true"></span>
+                  <span class="cw-name">固定 A 组（含跨界与 c=4..5 加固）</span>
+                  <span id="cw-count-groupA" class="cw-count tabular">-- B</span>
+                </div>
+                <div class="cw-bar-track"><span id="cw-bar-groupA" class="cw-bar bar-a"></span></div>
+                <span id="cw-meta-groupA" class="cw-meta">写入 C₁ 值；将 c=4..5 全部锁入 A 组实现 +2 列过遮零损耗免疫。</span>
+              </button>
+
+              <button type="button" class="cw-row" data-cw-role="groupB" aria-pressed="false">
+                <div class="cw-row-top">
+                  <span class="cw-swatch swatch-b" aria-hidden="true"></span>
+                  <span class="cw-name">固定 B 组（预设偏置字节）</span>
+                  <span id="cw-count-groupB" class="cw-count tabular">-- B</span>
+                </div>
+                <div class="cw-bar-track"><span id="cw-bar-groupB" class="cw-bar bar-b"></span></div>
+                <span id="cw-meta-groupB" class="cw-meta">写入 C₂ 值；未遮挡时作为 A 态可承受噪点被自动纠回。</span>
+              </button>
+
+              <button type="button" class="cw-row" data-cw-role="trigger" aria-pressed="false">
+                <div class="cw-row-top">
+                  <span class="cw-swatch swatch-trigger" aria-hidden="true"></span>
+                  <span class="cw-name">触发组（左缘 4 列翻面开关）</span>
+                  <span id="cw-count-trigger" class="cw-count tabular">-- B</span>
+                </div>
+                <div class="cw-bar-track"><span id="cw-bar-trigger" class="cw-bar bar-trigger"></span></div>
+                <span id="cw-meta-trigger" class="cw-meta">未遮时吻合 C₁；盖上纯白条后全员精准变为 C₂ 值，拉偏重心。</span>
+              </button>
+            </div>
+
+            <div class="cw-total-row tabular">
+              <span>RS 总码字闭环校验</span>
+              <strong id="cw-count-total">-- / -- B（无重复计数）</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4 步人话科普卡片 -->
+        <div class="explainer-grid">
+          <article class="explainer-item">
+            <div class="explainer-step tabular">步骤 1</div>
+            <h3 class="explainer-title">为何遮住左缘绝不伤正文</h3>
+            <p class="explainer-text">ISO/IEC 18004 规定二维码按蛇形轨迹从右下角向左上角填充字节。最左侧 4 列位于路径最尾端，全部落满 Reed-Solomon 冗余校验字，盖白后不会破坏任何数据字节，也不会触碰三枚定位块。</p>
+          </article>
+
+          <article class="explainer-item">
+            <div class="explainer-step tabular">步骤 2</div>
+            <h3 class="explainer-title">单字节差分撑起两颗纠错球</h3>
+            <p class="explainer-text">两段等长网址在字节流里仅差 1 字节。依据最大距离可分码（MDS）定理，两个合法码字 C₁ 与 C₂ 的汉明距强制等于 d_min = ec + 1。按比例拼装混合码 W，使其落进 C₁ 的半径 t 球内，同时逼近 C₂ 的边界。</p>
+          </article>
+
+          <article class="explainer-item">
+            <div class="explainer-step tabular">步骤 3</div>
+            <h3 class="explainer-title">二元域方程解出纯白边缘</h3>
+            <p class="explainer-text">遮白并不是随机破坏。我们在 URL 尾部附带一段合法锚点字符 #anchor，利用它提供的自由比特在 F₂ 上求解线性方程组，反推出精准的掩码异或后取值，让触发组被纯白覆盖的瞬间严丝合缝变成 C₂。</p>
+          </article>
+
+          <article class="explainer-item explainer-item-honest">
+            <div class="explainer-step tabular">步骤 4</div>
+            <h3 class="explainer-title">诚实物理边界与正确玩法</h3>
+            <p class="explainer-text">用名片直接贴发光电脑屏会撞上光学死局：厚纸比背光暗会被二值化判黑，薄纸透光又会被读穿回退 A 态。因此屏幕演示请直接点击虚拟纯白挡片，实体手操请打印下方的漫反射 A4 折耳卡。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         Section 3 · 自由制作工坊（Custom Generator Workshop）
+         ================================================================ -->
+    <section id="workshop" class="section-band section-workshop" aria-labelledby="workshop-title">
+      <div class="container">
+        <div class="section-header">
+          <h2 id="workshop-title" class="section-title">自由制作工坊</h2>
+          <p class="section-lead">输入任意等长可打印 ASCII 双链接或文本，只要二者仅差 1 个数据字节，本地求解器即可在 1 毫秒内实时生成双态二维码。</p>
+        </div>
+
+        <div class="workshop-grid">
+          <!-- 左栏：输入与约束校验表单 -->
+          <form id="workshop-form" class="workshop-form" novalidate>
+            <div class="field-group">
+              <div class="field-label-row">
+                <label for="workshop-prefix-a" class="control-label">通道 A 前缀（未遮挡原态）</label>
+                <span id="workshop-len-a" class="field-counter tabular">0 B</span>
+              </div>
+              <input type="text" id="workshop-prefix-a" class="text-input mono" value="https://example.com/a/#" placeholder="例如 https://yourdomain.com/a/#" autocomplete="off" spellcheck="false">
+            </div>
+
+            <div class="field-group">
+              <div class="field-label-row">
+                <label for="workshop-prefix-b" class="control-label">通道 B 前缀（盖白翻面态）</label>
+                <span id="workshop-len-b" class="field-counter tabular">0 B</span>
+              </div>
+              <input type="text" id="workshop-prefix-b" class="text-input mono" value="https://example.com/b/#" placeholder="例如 https://yourdomain.com/b/#" autocomplete="off" spellcheck="false">
+            </div>
+
+            <div class="pair-helper-row">
+              <button type="button" id="btn-auto-pair" class="btn-secondary btn-compact">一键生成合法差分 B</button>
+              <span class="helper-hint">保持相同长度且仅改 1 处字符（如 /a/# 与 /b/#）即可通过校验</span>
+            </div>
+
+            <div id="workshop-validation-box" class="validation-panel" data-status="idle" aria-live="polite">
+              <div id="workshop-validation-msg" class="validation-msg">等待校验输入对...</div>
+              <div id="workshop-suggestions" class="suggestion-list" hidden></div>
+            </div>
+
+            <div class="workshop-options-grid">
+              <fieldset class="option-fieldset">
+                <legend class="control-label">矩阵规格档</legend>
+                <div id="workshop-profile-group" class="radio-segmented">
+                  <label class="radio-seg-item">
+                    <input type="radio" name="workshop-profile" value="v3-m-4col">
+                    <span>v3-M 29×29</span>
+                  </label>
+                  <label class="radio-seg-item">
+                    <input type="radio" name="workshop-profile" value="v4-l-4col" checked>
+                    <span>v4-L 33×33</span>
+                  </label>
+                  <label class="radio-seg-item">
+                    <input type="radio" name="workshop-profile" value="v5-l-4col">
+                    <span>v5-L 37×37</span>
+                  </label>
+                </div>
+              </fieldset>
+
+              <fieldset class="option-fieldset">
+                <legend class="control-label">遮挡边方向</legend>
+                <div id="workshop-rotation-group" class="radio-segmented">
+                  <label class="radio-seg-item">
+                    <input type="radio" name="workshop-rotation" value="0" checked>
+                    <span>左缘</span>
+                  </label>
+                  <label class="radio-seg-item">
+                    <input type="radio" name="workshop-rotation" value="90">
+                    <span>上缘</span>
+                  </label>
+                  <label class="radio-seg-item">
+                    <input type="radio" name="workshop-rotation" value="180">
+                    <span>右缘</span>
+                  </label>
+                  <label class="radio-seg-item">
+                    <input type="radio" name="workshop-rotation" value="270">
+                    <span>下缘</span>
+                  </label>
+                </div>
+              </fieldset>
+            </div>
+
+            <div class="workshop-advanced-row">
+              <label class="switch-control" for="workshop-force-cross-border">
+                <input type="checkbox" id="workshop-force-cross-border" class="switch-input">
+                <span class="switch-track" aria-hidden="true"></span>
+                <span class="switch-label">强制跨界位锁黑（增补 1 行 F₂ 方程强化边缘距离）</span>
+              </label>
+
+              <label class="anchor-len-field" for="workshop-anchor-len">
+                <span class="field-caption">锚点长度 L</span>
+                <input type="number" id="workshop-anchor-len" class="text-input mono input-narrow" min="8" max="64" value="11">
+                <span id="workshop-anchor-hint" class="field-hint tabular">建议 &ge; 11</span>
+              </label>
+            </div>
+          </form>
+
+          <!-- 右栏：实时预览、四项指标与导出 -->
+          <div class="workshop-preview-panel">
+            <div class="preview-top-bar">
+              <span class="control-label">实时求解预览</span>
+              <div id="workshop-preview-state" class="segmented-inline" role="group" aria-label="工坊预览态切换">
+                <button type="button" class="seg-option" aria-pressed="true" data-ws-preview="A">未遮挡 A</button>
+                <button type="button" class="seg-option" aria-pressed="false" data-ws-preview="B">已遮挡 B</button>
+              </div>
+            </div>
+
+            <div class="workshop-aperture">
+              <div id="workshop-qr-frame" class="qr-white-plate qr-white-plate-sm">
+                <canvas id="workshop-qr-canvas" class="qr-canvas" width="440" height="440" aria-label="自定义工坊二维码实时预览"></canvas>
+              </div>
+            </div>
+
+            <div class="metrics-quad tabular">
+              <div class="metric-cell">
+                <span class="meta-key">求解耗时</span>
+                <strong id="ws-metric-time" class="metric-val">-- ms</strong>
+              </div>
+              <div class="metric-cell">
+                <span class="meta-key">优选 Mask &amp; 惩罚分</span>
+                <strong id="ws-metric-mask" class="metric-val">--</strong>
+              </div>
+              <div class="metric-cell">
+                <span class="meta-key">双态抗噪余量</span>
+                <strong id="ws-metric-margin" class="metric-val">--</strong>
+              </div>
+              <div class="metric-cell" id="ws-metric-weight-cell" data-warn="false">
+                <span class="meta-key">触发区最小汉明重</span>
+                <strong id="ws-metric-weight" class="metric-val">--</strong>
+              </div>
+            </div>
+
+            <div class="final-urls-box">
+              <div class="final-url-row">
+                <span class="url-tag tag-a">A</span>
+                <code id="ws-final-url-a" class="final-url-code mono">--</code>
+              </div>
+              <div class="final-url-row">
+                <span class="url-tag tag-b">B</span>
+                <code id="ws-final-url-b" class="final-url-code mono">--</code>
+              </div>
+            </div>
+
+            <div class="action-bar">
+              <button type="button" id="btn-send-to-stage" class="btn-primary">送入首屏舞台试扫</button>
+              <div class="action-bar-secondary">
+                <button type="button" id="btn-download-png" class="btn-secondary">下载高清 PNG</button>
+                <button type="button" id="btn-download-svg" class="btn-secondary">下载矢量 SVG</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         Section 4 · A4 实体折耳彩蛋卡（Fold-Tab Print Studio）
+         ================================================================ -->
+    <section id="print-studio" class="section-band section-print" aria-labelledby="print-title">
+      <div class="container">
+        <div class="section-header">
+          <h2 id="print-title" class="section-title">A4 实体折耳彩蛋卡</h2>
+          <p class="section-lead">避开屏幕背光光学死局。按实测安全尺寸生成带机械限位折耳的 A4 打印图样，合上折耳自动卡死在两枚定位块间隙内。</p>
+        </div>
+
+        <div class="print-grid">
+          <!-- 左栏：实体尺寸滑块、文案与物理操作守则 -->
+          <div class="print-controls">
+            <div class="slider-assembly print-size-assembly">
+              <div class="slider-header">
+                <label for="print-size-slider" class="control-label">实体打印码径</label>
+                <span id="print-size-readout" class="slider-readout tabular">90 mm</span>
+              </div>
+              <input type="range" id="print-size-slider" class="standard-range" min="80" max="100" step="1" value="90">
+              <div class="range-bounds tabular">
+                <span>80 mm（最小可手操）</span>
+                <span>90 mm（推荐）</span>
+                <span>100 mm（最易对准）</span>
+              </div>
+            </div>
+
+            <div class="print-geometry-stats tabular">
+              <div class="metric-cell">
+                <span class="meta-key">单像素格实测宽度</span>
+                <strong id="print-module-mm" class="metric-val">2.73 mm</strong>
+              </div>
+              <div class="metric-cell">
+                <span class="meta-key">下缘防碰定位块缓冲</span>
+                <strong id="print-margin-mm" class="metric-val">2.73 mm</strong>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <label for="print-card-title" class="control-label">卡片印制标题</label>
+              <input type="text" id="print-card-title" class="text-input" value="CoverFlip-QR 双态光学卡片" maxlength="40">
+            </div>
+
+            <div class="field-group">
+              <label for="print-card-subtitle" class="control-label">卡片折耳操作说明</label>
+              <input type="text" id="print-card-subtitle" class="text-input" value="沿虚线合上左侧纯白折耳，再举起手机扫同一张码" maxlength="64">
+            </div>
+
+            <div class="action-bar">
+              <button type="button" id="btn-print-a4" class="btn-primary">打印 A4 折耳卡</button>
+              <div class="action-bar-secondary">
+                <button type="button" id="btn-export-print-png" class="btn-secondary">导出 300 DPI PNG</button>
+                <button type="button" id="btn-export-print-svg" class="btn-secondary">下载打印 SVG</button>
+              </div>
+            </div>
+
+            <div class="physical-guide">
+              <h3 class="subsection-title">实体打印与扫卡守则</h3>
+              <ul class="guide-list">
+                <li><strong>漫反射纸张与均匀光照：</strong>请用普通 80g 复印纸或哑光卡纸打印，确保打印缩放设为 100% 原始尺寸，在均匀漫射光下平放扫码，避开强斜光在折耳边缘投下暗影。</li>
+                <li><strong>机械限位防误触：</strong>沿实线裁剪并沿虚线内折，折耳高度已按当前矩阵自动锁在上下两枚定位块之间，右侧外缘落入已加固的过遮免疫区。</li>
+                <li><strong>先定态再举镜：</strong>合拢或展开折耳并按平贴合纸面后，再举起手机摄像头扫描，防止扫码器在折耳尚未到位时抢先锁死旧链接。</li>
+              </ul>
+            </div>
+          </div>
+
+          <!-- 右栏：实时 A4 折耳卡矢量预览 -->
+          <div class="print-preview-stage">
+            <div class="a4-sheet-frame">
+              <div id="print-card-preview" class="a4-svg-host" aria-label="A4 实体折耳卡片矢量预览">
+                <div class="preview-placeholder">正在生成 A4 毫米级折耳卡预览...</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer id="site-footer" class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-statement">
+        <strong class="footer-brand">CoverFlip-QR</strong>
+        <p class="footer-copy">纯静态零后端编码理论交互实验。所有 F₂ 高斯消元、Reed-Solomon 编解码与矩阵绘制均在你的浏览器本地完成，遵循 ISO/IEC 18004 标准，无任何追踪请求。</p>
+      </div>
+      <div class="footer-links">
+        <a href="./a/#demo" class="footer-link">预览通道 A 落地页</a>
+        <a href="./b/#demo" class="footer-link">预览通道 B 落地页</a>
+        <a href="#stage" class="footer-link">返回标本台</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- 专用打印挂载节点（屏幕隐藏，@media print 独占整张 A4 纸） -->
+  <div id="print-sheet-mount" class="print-sheet-mount" aria-hidden="true"></div>
+
+  <!-- 全局轻提示 Toast 容器 -->
+  <div id="toast-region" class="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="./assets/js/ui/app.js"></script>
+</body>
+</html>

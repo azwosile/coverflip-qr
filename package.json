@@ -1,0 +1,33 @@
+{
+  "name": "coverflip-qr",
+  "version": "1.0.0",
+  "private": false,
+  "type": "module",
+  "description": "Standard ISO/IEC 18004 dual-state QR codes via Reed-Solomon Hamming-ball switching — cover 4 left modules to flip to a second URL.",
+  "license": "MIT",
+  "homepage": "https://azwosile.github.io/coverflip-qr/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/azwosile/coverflip-qr.git"
+  },
+  "bugs": {
+    "url": "https://github.com/azwosile/coverflip-qr/issues"
+  },
+  "keywords": [
+    "qr-code",
+    "reed-solomon",
+    "iso-18004",
+    "coding-theory",
+    "gf256",
+    "optical-illusion",
+    "static-web"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test:core": "node --test tests/test_core.mjs",
+    "test": "npm run test:core",
+    "pack:release": "node scripts/pack-release.mjs"
+  }
+}
